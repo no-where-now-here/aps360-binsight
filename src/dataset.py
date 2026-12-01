@@ -1,6 +1,7 @@
 """PyTorch Dataset over data/processed/manifest.csv (built by scripts/clean_data.py)."""
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import torch
 from PIL import Image
@@ -50,6 +51,6 @@ class BinSightDataset(Dataset):
     def class_weights(self, task="bin"):
         """Inverse-frequency weights for nn.CrossEntropyLoss(weight=...)."""
         idx, n = (self.bin_idx, len(BIN_CLASSES)) if task == "bin" else (self.mat_idx, len(MATERIAL_CLASSES))
-        counts = torch.bincount(torch.as_tensor(idx), minlength=n).float()
+        counts = torch.bincount(torch.as_tensor(np.asarray(idx).copy()), minlength=n).float()
         w = counts.sum() / counts.clamp(min=1)
         return w / w.mean()

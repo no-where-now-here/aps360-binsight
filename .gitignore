@@ -30,6 +30,8 @@ progress/pages.txt
 # local logs
 results_*_log.txt
 *_log.txt
+colab_upload_data.zip
+results_final.zip
 
 # OS
 .DS_Store

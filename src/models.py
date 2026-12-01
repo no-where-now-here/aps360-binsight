@@ -1,4 +1,4 @@
-"""BinSight models: hierarchical from-scratch CNN (primary) and ResNet-18 baseline."""
+"""BinSight models: hierarchical CNN (primary), plain CNN (ablation), ResNet-18 baseline."""
 from __future__ import annotations
 
 import torch
@@ -9,7 +9,6 @@ from torchvision import models
 from dataset import BIN_CLASSES, MATERIAL_CLASSES
 
 # Soft Toronto prior: rows = material, cols = blue/green/garbage.
-# Strong diagonals for clear cases; tissues/paper can also go green; other leans garbage.
 DEFAULT_RULE = torch.tensor(
     [
         [4.0, 0.0, 1.0],  # cardboard -> blue
@@ -36,15 +35,10 @@ def _conv_block(cin, cout):
     )
 
 
-class HierarchicalBinCNN(nn.Module):
-    """From-scratch CNN: material head + rule prior + residual bin correction.
+class ConvBackbone(nn.Module):
+    """Shared from-scratch CNN trunk used by hierarchical and plain ablations."""
 
-    This is the *primary* model. The material softmax is multiplied by a (learnable)
-    material→bin rule matrix to form a soft prior; a small correction head can override
-    that prior for municipal exceptions such as soiled tissues.
-    """
-
-    def __init__(self, num_bins=3, num_materials=7, dropout=0.3, channels=(32, 64, 128, 256)):
+    def __init__(self, channels=(32, 64, 128, 256), dropout=0.3):
         super().__init__()
         c1, c2, c3, c4 = channels
         self.features = nn.Sequential(
@@ -55,28 +49,59 @@ class HierarchicalBinCNN(nn.Module):
         )
         self.gap = nn.AdaptiveAvgPool2d(1)
         self.dropout = nn.Dropout(dropout)
-        self.material_head = nn.Linear(c4, num_materials)
+        self.out_dim = c4
+
+    def forward(self, x):
+        h = self.gap(self.features(x)).flatten(1)
+        return self.dropout(h)
+
+
+class HierarchicalBinCNN(nn.Module):
+    """Primary model: material head + rule prior + residual bin correction."""
+
+    def __init__(self, num_bins=3, num_materials=7, dropout=0.3, channels=(32, 64, 128, 256)):
+        super().__init__()
+        self.backbone = ConvBackbone(channels=channels, dropout=dropout)
+        d = self.backbone.out_dim
+        self.material_head = nn.Linear(d, num_materials)
         self.correction_head = nn.Sequential(
-            nn.Linear(c4, c4 // 2),
+            nn.Linear(d, d // 2),
             nn.ReLU(inplace=True),
             nn.Dropout(dropout),
-            nn.Linear(c4 // 2, num_bins),
+            nn.Linear(d // 2, num_bins),
         )
         self.rule_logits = nn.Parameter(DEFAULT_RULE.clone())
         self.num_bins = num_bins
         self.num_materials = num_materials
 
     def forward(self, x):
-        h = self.gap(self.features(x)).flatten(1)
-        h = self.dropout(h)
+        h = self.backbone(x)
         mat_logits = self.material_head(h)
         mat_probs = F.softmax(mat_logits, dim=1)
         rule = F.softmax(self.rule_logits, dim=1)
         prior = mat_probs @ rule
         correction = self.correction_head(h)
-        # log-space mix keeps gradients well behaved; correction learns exceptions.
         bin_logits = torch.log(prior.clamp_min(1e-6)) + correction
         return bin_logits, mat_logits
+
+
+class PlainBinCNN(nn.Module):
+    """Ablation: same CNN trunk, but a direct bin head (no rule matrix).
+
+    Still has a material head so the multi-task loss matches the primary model;
+    only the hierarchical rule path is removed.
+    """
+
+    def __init__(self, num_bins=3, num_materials=7, dropout=0.3, channels=(32, 64, 128, 256)):
+        super().__init__()
+        self.backbone = ConvBackbone(channels=channels, dropout=dropout)
+        d = self.backbone.out_dim
+        self.bin_head = nn.Linear(d, num_bins)
+        self.material_head = nn.Linear(d, num_materials)
+
+    def forward(self, x):
+        h = self.backbone(x)
+        return self.bin_head(h), self.material_head(h)
 
 
 class ResNet18Baseline(nn.Module):
@@ -106,17 +131,18 @@ def count_parameters(model: nn.Module) -> int:
 
 
 def build_model(name: str) -> nn.Module:
-    if name == "hierarchical":
+    if name in ("hierarchical", "hier"):
         return HierarchicalBinCNN()
+    if name in ("plain", "ablation"):
+        return PlainBinCNN()
     if name == "resnet18":
         return ResNet18Baseline()
     raise ValueError(name)
 
 
 if __name__ == "__main__":
-    for n in ("hierarchical", "resnet18"):
+    for n in ("hierarchical", "plain", "resnet18"):
         m = build_model(n)
         x = torch.randn(2, 3, 224, 224)
         b, mat = m(x)
         print(n, "params", count_parameters(m), "bin", tuple(b.shape), "mat", tuple(mat.shape))
-        print("  bins", BIN_CLASSES, "materials", MATERIAL_CLASSES)
