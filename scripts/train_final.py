@@ -1,16 +1,21 @@
-"""Final-stage GPU training: hierarchical / plain ablation / optional resnet.
+"""Final-stage training: hierarchical / plain ablation / optional resnet18.
 
-Designed for the local RTX 5050 (or any CUDA GPU).
+Runs on any CUDA GPU (local RTX 5050 or Colab T4), with low-load settings:
+  - images cached in RAM (no repeated disk reads / JPEG decoding)
+  - num_workers=0 (no extra CPU worker processes)
+  - mixed precision (AMP) to cut GPU power and compute
+  - optional GPU power cap via nvidia-smi (--power-limit, needs admin on Windows)
 
 Examples:
-  python scripts/train_final.py --model hierarchical --epochs 40 --warmup-material 5
-  python scripts/train_final.py --model plain --epochs 40 --warmup-material 5
-  python scripts/train_final.py --all
+  python scripts/train_final.py --all --epochs 40
+  python scripts/train_final.py --model hierarchical --epochs 2 --smoke   # quick check
+  python scripts/train_final.py --model plain --epochs 40 --no-amp
 """
 from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,7 +24,7 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 from tqdm import tqdm
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,10 +35,29 @@ from models import build_model, count_parameters  # noqa: E402
 
 OUT = ROOT / "results" / "final"
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+USE_AMP = True  # overridden by --no-amp
+
+
+def set_gpu_power_limit(watts: int):
+    """Try to cap GPU board power with nvidia-smi. Silently skipped if not permitted."""
+    if DEVICE.type != "cuda" or watts <= 0:
+        return
+    try:
+        r = subprocess.run(
+            ["nvidia-smi", "-pl", str(watts)], capture_output=True, text=True, timeout=20
+        )
+        msg = (r.stdout + r.stderr).strip().splitlines()
+        print(f"[power] nvidia-smi -pl {watts}: {msg[-1] if msg else 'no output'}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[power] could not set power limit ({e}); continuing")
 
 
 def accuracy(logits, y):
     return (logits.argmax(1) == y).float().mean().item()
+
+
+def amp_ctx():
+    return torch.autocast(device_type="cuda", dtype=torch.float16, enabled=USE_AMP and DEVICE.type == "cuda")
 
 
 @torch.no_grad()
@@ -43,7 +67,9 @@ def evaluate(model, loader, ce_bin, ce_mat, lam):
     preds, ys = [], []
     for x, yb, ym in loader:
         x, yb, ym = x.to(DEVICE), yb.to(DEVICE), ym.to(DEVICE)
-        pb, pm = model(x)
+        with amp_ctx():
+            pb, pm = model(x)
+        pb, pm = pb.float(), pm.float()
         loss = ce_bin(pb, yb) + lam * ce_mat(pm, ym)
         bs = x.size(0)
         tot_loss += loss.item() * bs
@@ -72,28 +98,33 @@ def evaluate(model, loader, ce_bin, ce_mat, lam):
     }
 
 
-def train_one(name, epochs, batch_size, lam, lr, warmup_material, patience):
+def train_one(name, epochs, batch_size, lam, lr, warmup_material, patience, smoke=False):
     OUT.mkdir(parents=True, exist_ok=True)
-    train_ds = BinSightDataset(ROOT / "data/processed", "train")
-    val_ds = BinSightDataset(ROOT / "data/processed", "val")
-    test_ds = BinSightDataset(ROOT / "data/processed", "test")
-    # Windows: start_method is spawn; 2 workers usually faster than 0 without hanging.
-    nw = 2 if DEVICE.type == "cuda" else 0
-    train_loader = DataLoader(
-        train_ds, batch_size=batch_size, shuffle=True, num_workers=nw,
-        pin_memory=DEVICE.type == "cuda", persistent_workers=nw > 0,
-    )
-    val_loader = DataLoader(val_ds, batch_size=batch_size * 2, shuffle=False, num_workers=nw, persistent_workers=nw > 0)
-    test_loader = DataLoader(test_ds, batch_size=batch_size * 2, shuffle=False, num_workers=nw, persistent_workers=nw > 0)
+    cache = True
+    train_ds = BinSightDataset(ROOT / "data/processed", "train", cache=cache)
+    val_ds = BinSightDataset(ROOT / "data/processed", "val", cache=cache)
+    test_ds = BinSightDataset(ROOT / "data/processed", "test", cache=cache)
+    if smoke:  # tiny subset: only checks that the GPU pipeline runs end-to-end
+        train_ds = Subset(train_ds, range(min(256, len(train_ds))))
+        val_ds = Subset(val_ds, range(min(128, len(val_ds))))
+        test_ds = Subset(test_ds, range(min(128, len(test_ds))))
+
+    # num_workers=0: everything stays in the main process -> lowest CPU spikes.
+    pin = DEVICE.type == "cuda"
+    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=0, pin_memory=pin)
+    val_loader = DataLoader(val_ds, batch_size=batch_size * 2, shuffle=False, num_workers=0)
+    test_loader = DataLoader(test_ds, batch_size=batch_size * 2, shuffle=False, num_workers=0)
 
     model = build_model(name).to(DEVICE)
     n_params = count_parameters(model)
-    print(f"[{name}] device={DEVICE} params={n_params:,} epochs={epochs} warmup_mat={warmup_material}")
+    print(f"[{name}] device={DEVICE} amp={USE_AMP} cache=True params={n_params:,} epochs={epochs} warmup_mat={warmup_material}")
 
-    ce_bin = nn.CrossEntropyLoss(weight=train_ds.class_weights("bin").to(DEVICE))
-    ce_mat = nn.CrossEntropyLoss(weight=train_ds.class_weights("material").to(DEVICE))
+    base_train = train_ds.dataset if isinstance(train_ds, Subset) else train_ds
+    ce_bin = nn.CrossEntropyLoss(weight=base_train.class_weights("bin").to(DEVICE))
+    ce_mat = nn.CrossEntropyLoss(weight=base_train.class_weights("material").to(DEVICE))
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
+    scaler = torch.amp.GradScaler("cuda", enabled=USE_AMP and DEVICE.type == "cuda")
 
     history = []
     best = {"bin_macro_f1": -1.0}
@@ -108,11 +139,15 @@ def train_one(name, epochs, batch_size, lam, lr, warmup_material, patience):
         for x, yb, ym in tqdm(train_loader, desc=f"{name} ep{epoch}", leave=False):
             x, yb, ym = x.to(DEVICE, non_blocking=True), yb.to(DEVICE), ym.to(DEVICE)
             opt.zero_grad(set_to_none=True)
-            pb, pm = model(x)
+            with amp_ctx():
+                pb, pm = model(x)
+            pb, pm = pb.float(), pm.float()
             loss = ce_bin(pb, yb) + cur_lam * ce_mat(pm, ym)
-            loss.backward()
+            scaler.scale(loss).backward()
+            scaler.unscale_(opt)
             nn.utils.clip_grad_norm_(model.parameters(), 5.0)
-            opt.step()
+            scaler.step(opt)
+            scaler.update()
             bs = x.size(0)
             run_loss += loss.item() * bs
             run_bin += accuracy(pb.detach(), yb) * bs
@@ -135,17 +170,23 @@ def train_one(name, epochs, batch_size, lam, lr, warmup_material, patience):
         print(
             f"[{name}] ep{epoch:02d} train_bin={row['train_bin_acc']:.3f} "
             f"train_mat={row['train_mat_acc']:.3f} val_bin={row['val_bin_acc']:.3f} "
-            f"val_mat={row['val_mat_acc']:.3f} f1={row['val_bin_macro_f1']:.3f}"
+            f"val_mat={row['val_mat_acc']:.3f} f1={row['val_bin_macro_f1']:.3f}",
+            flush=True,
         )
         if val["bin_macro_f1"] > best["bin_macro_f1"]:
             best = {**val, "epoch": epoch}
-            torch.save({"model": model.state_dict(), "epoch": epoch, "name": name}, best_path)
+            if not smoke:
+                torch.save({"model": model.state_dict(), "epoch": epoch, "name": name}, best_path)
             bad_epochs = 0
         else:
             bad_epochs += 1
             if bad_epochs >= patience:
                 print(f"[{name}] early stop at epoch {epoch}")
                 break
+
+    if smoke:
+        print(f"[{name}] SMOKE TEST OK on {DEVICE}")
+        return {}
 
     ckpt = torch.load(best_path, map_location=DEVICE, weights_only=True)
     model.load_state_dict(ckpt["model"])
@@ -191,6 +232,7 @@ def train_one(name, epochs, batch_size, lam, lr, warmup_material, patience):
     summary = {
         "model": name,
         "device": str(DEVICE),
+        "amp": USE_AMP,
         "params": n_params,
         "best_epoch": int(ckpt["epoch"]),
         "epochs_ran": int(hist["epoch"].max()),
@@ -212,6 +254,7 @@ def train_one(name, epochs, batch_size, lam, lr, warmup_material, patience):
 
 
 def main():
+    global USE_AMP
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", choices=["hierarchical", "plain", "resnet18"])
     ap.add_argument("--all", action="store_true", help="train hierarchical then plain ablation")
@@ -221,12 +264,23 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--warmup-material", type=int, default=5)
     ap.add_argument("--patience", type=int, default=10)
+    ap.add_argument("--no-amp", action="store_true", help="disable mixed precision")
+    ap.add_argument("--power-limit", type=int, default=0, help="cap GPU watts via nvidia-smi (0 = skip)")
+    ap.add_argument("--smoke", action="store_true", help="tiny subset run to test the GPU pipeline")
     args = ap.parse_args()
+    USE_AMP = not args.no_amp
+
     models = ["hierarchical", "plain"] if args.all else [args.model]
     if models == [None]:
         ap.error("pass --model or --all")
-    summaries = [train_one(m, args.epochs, args.batch_size, args.lam, args.lr, args.warmup_material, args.patience) for m in models]
-    pd.DataFrame(summaries).to_csv(OUT / "ablation_comparison.csv", index=False)
+
+    set_gpu_power_limit(args.power_limit)
+    summaries = [
+        train_one(m, args.epochs, args.batch_size, args.lam, args.lr, args.warmup_material, args.patience, smoke=args.smoke)
+        for m in models
+    ]
+    if not args.smoke:
+        pd.DataFrame(summaries).to_csv(OUT / "ablation_comparison.csv", index=False)
 
 
 if __name__ == "__main__":
