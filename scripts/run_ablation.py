@@ -50,6 +50,14 @@ EXPERIMENTS = {
     "D1_hier_v2": dict(model="hierarchical", **V2_TRAIN, **GATE, **BACKBONE),
     "D2_plain_v2": dict(model="plain", **V2_TRAIN, **BACKBONE),
     "B2_hier_noweight": dict(model="hierarchical", weights="none"),
+    # gap-filling for the v2 recipe (one factor changed vs D1)
+    "E1_hier_v2_nols": dict(model="hierarchical", **{**V2_TRAIN, "label_smoothing": 0.0}, **GATE, **BACKBONE),
+    "E2_hier_v2_nose": dict(model="hierarchical", **V2_TRAIN, **GATE),
+    # seed replicates of the two arms that the main claims rest on
+    "D1_hier_v2_s1": dict(model="hierarchical", **V2_TRAIN, **GATE, **BACKBONE, seed=1),
+    "D1_hier_v2_s2": dict(model="hierarchical", **V2_TRAIN, **GATE, **BACKBONE, seed=2),
+    "D2_plain_v2_s1": dict(model="plain", **V2_TRAIN, **BACKBONE, seed=1),
+    "D2_plain_v2_s2": dict(model="plain", **V2_TRAIN, **BACKBONE, seed=2),
 }
 
 # Rows shown in the table (existing results from the first run + SVM / ResNet baselines live elsewhere).
@@ -62,6 +70,12 @@ TABLE_ORDER = [
     ("C1_hier_resse", "  + Residual-SE + avg/max pool", OUT_DIR / "C1_hier_resse_summary.json"),
     ("D1_hier_v2", "  + TrivialAugment + label smoothing (v2)", OUT_DIR / "D1_hier_v2_summary.json"),
     ("D2_plain_v2", "Plain CNN, same v2 recipe (control)", OUT_DIR / "D2_plain_v2_summary.json"),
+    ("E1_hier_v2_nols", "  D1 without label smoothing", OUT_DIR / "E1_hier_v2_nols_summary.json"),
+    ("E2_hier_v2_nose", "  D1 without Residual-SE / avg+max pool", OUT_DIR / "E2_hier_v2_nose_summary.json"),
+    ("D1_hier_v2_s1", "  D1 seed 1", OUT_DIR / "D1_hier_v2_s1_summary.json"),
+    ("D1_hier_v2_s2", "  D1 seed 2", OUT_DIR / "D1_hier_v2_s2_summary.json"),
+    ("D2_plain_v2_s1", "Plain CNN, v2 recipe, seed 1", OUT_DIR / "D2_plain_v2_s1_summary.json"),
+    ("D2_plain_v2_s2", "Plain CNN, v2 recipe, seed 2", OUT_DIR / "D2_plain_v2_s2_summary.json"),
 ]
 
 

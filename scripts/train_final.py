@@ -47,7 +47,7 @@ DEFAULT_CFG = dict(
     model="hierarchical", tag=None, epochs=40, batch_size=64, lam=0.75, lr=1e-3,
     warmup_material=5, patience=10, weights="inv", label_smoothing=0.0, aug="base",
     res=False, se=False, pool="avg", gate=False, corr_l2=0.0,
-    amp=True, out_dir="results/final", smoke=False,
+    amp=True, out_dir="results/final", smoke=False, seed=0,
 )
 
 
@@ -131,8 +131,16 @@ def model_kwargs(cfg):
     return kw
 
 
+def set_seed(seed: int):
+    """Seed torch and numpy (data order, augmentation, init). Runs before v2 were effectively unseeded."""
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    np.random.seed(seed)
+
+
 def train_one(cfg):
     cfg = {**DEFAULT_CFG, **cfg}
+    set_seed(cfg["seed"])
     name = cfg["model"]
     tag = cfg["tag"] or name
     out = ROOT / cfg["out_dir"]
@@ -318,6 +326,7 @@ def main():
     ap.add_argument("--gate", action="store_true", help="gated residual correction (hierarchical only)")
     ap.add_argument("--corr-l2", type=float, default=DEFAULT_CFG["corr_l2"])
     ap.add_argument("--no-amp", action="store_true", help="disable mixed precision")
+    ap.add_argument("--seed", type=int, default=DEFAULT_CFG["seed"])
     ap.add_argument("--power-limit", type=int, default=0, help="cap GPU watts via nvidia-smi (0 = skip)")
     ap.add_argument("--smoke", action="store_true", help="tiny subset run to test the GPU pipeline")
     args = ap.parse_args()
@@ -332,6 +341,7 @@ def main():
         warmup_material=args.warmup_material, patience=args.patience, weights=args.weights,
         label_smoothing=args.label_smoothing, aug=args.aug, res=args.res, se=args.se, pool=args.pool,
         gate=args.gate, corr_l2=args.corr_l2, amp=not args.no_amp, out_dir=args.out_dir, smoke=args.smoke,
+        seed=args.seed,
     )
     summaries = [train_one({**base, "model": m, "tag": args.tag if len(models) == 1 else None}) for m in models]
     if not args.smoke and args.all:

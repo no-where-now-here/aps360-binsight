@@ -1,0 +1,63 @@
+{
+  "tag": "E2_hier_v2_nose",
+  "model": "hierarchical",
+  "device": "cuda",
+  "params": 1208576,
+  "best_epoch": 39,
+  "epochs_ran": 40,
+  "config": {
+    "model": "hierarchical",
+    "tag": "E2_hier_v2_nose",
+    "epochs": 40,
+    "batch_size": 64,
+    "lam": 0.75,
+    "lr": 0.001,
+    "warmup_material": 5,
+    "patience": 10,
+    "weights": "sqrt",
+    "label_smoothing": 0.05,
+    "aug": "trivial",
+    "res": false,
+    "se": false,
+    "pool": "avg",
+    "gate": true,
+    "corr_l2": 0.05,
+    "amp": true,
+    "seed": 0
+  },
+  "val_bin_acc": 0.861027191772922,
+  "val_bin_macro_f1": 0.7341908549923039,
+  "val_mat_acc": 0.693353475220614,
+  "test_bin_acc": 0.8666666677503875,
+  "test_bin_macro_f1": 0.7279094707151915,
+  "test_mat_acc": 0.7136363632751234,
+  "test_prior_only_bin_acc": 0.8939393939393939,
+  "test_prior_only_bin_macro_f1": 0.7031002150794912,
+  "test_per_source_bin_acc": {
+    "kaggle": 0.9074074074074074,
+    "taco": 0.5241935483870968,
+    "trashnet": 0.9625668449197861
+  },
+  "test_prior_only_per_source_bin_acc": {
+    "kaggle": 0.8518518518518519,
+    "taco": 0.7580645161290323,
+    "trashnet": 0.9572192513368984
+  },
+  "test_confusion_matrix_rows_true_cols_pred": [
+    [
+      405,
+      10,
+      36
+    ],
+    [
+      16,
+      148,
+      1
+    ],
+    [
+      16,
+      9,
+      19
+    ]
+  ]
+}
