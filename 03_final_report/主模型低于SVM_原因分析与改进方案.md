@@ -183,7 +183,43 @@ python scripts/train_final.py --model hierarchical --tag D1_hier_v2 --out-dir re
 
 结果表（由脚本生成 `results/ablation/ablation_table.md`，下面是跑完后的内容）：
 
-<!-- ABLATION_TABLE -->
+| ID | Setting | Params | Bin acc | Macro-F1 | Mat acc | Prior-only acc | Prior-only F1 | TACO | TrashNet | Kaggle |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| P0_plain_orig | Plain CNN (inv w, base aug) | 1.18M | 0.736 | 0.652 | 0.653 | - | - | 0.282 | 0.810 | 0.914 |
+| A0_hier_orig | Hierarchical (inv w, base aug) [first Final run] | 1.21M | 0.770 | 0.672 | 0.683 | - | - | 0.331 | 0.869 | 0.877 |
+| B2_hier_noweight | + no class weights (side study) | 1.21M | 0.876 | 0.622 | 0.706 | 0.876 | 0.609 | 0.661 | 0.941 | 0.889 |
+| B1_hier_sqrt | + smoothed weights 1/sqrt(n) | 1.21M | 0.852 | 0.714 | 0.715 | 0.883 | 0.674 | 0.589 | 0.936 | 0.858 |
+| A1_hier_sqrt_gate | + gated residual + L2 | 1.21M | 0.855 | 0.701 | 0.709 | 0.895 | 0.695 | 0.556 | 0.941 | 0.883 |
+| C1_hier_resse | + Residual-SE + avg/max pool | 1.38M | 0.850 | 0.668 | 0.673 | 0.856 | 0.667 | 0.653 | 0.912 | 0.858 |
+| D1_hier_v2 | + TrivialAugment + label smoothing (v2) | 1.38M | 0.889 | 0.759 | 0.780 | 0.912 | 0.736 | 0.613 | 0.957 | 0.944 |
+| D2_plain_v2 | Plain CNN, same v2 recipe (control) | 1.24M | 0.850 | 0.715 | 0.780 | - | - | 0.435 | 0.957 | 0.920 |
+| ref | HOG+HSV+SVM | - | 0.859 | 0.687 | - | - | - | 0.556 | 0.957 | 0.864 |
+| ref | ResNet-18 (pretrained) | - | 0.905 | 0.811 | 0.835 | - | - | 0.718 | 0.944 | 0.957 |
+
+> 测试集 660 张；每个配置只训练了 1 个随机种子，验证集 F1 选 checkpoint，测试集不参与选择。660 张下 accuracy 的标准误约 1.2 个百分点，所以 1 个点以内的差异不能当作结论。
+
+### 4.1 实测结果解读（诚实版）
+
+**总体：改进后的 v2（D1）测试 accuracy 0.889、宏 F1 0.759，超过 SVM（0.859 / 0.687），仍低于预训练 ResNet-18（0.905 / 0.811）。** 单看 accuracy 比 SVM 高 3.0 个点，约 2.5 个标准误；宏 F1 高 7.2 个点。但这是单种子、非配对比较，报告里应写“高于”而不是“显著高于”。
+
+| 改动 | 现象 | 能下的结论 |
+|---|---|---|
+| A0 → B1（`inv` → `sqrt` 权重） | acc 0.770 → 0.852，F1 0.672 → 0.714，TACO 0.331 → 0.589 | **有效，是第一次 Final 偏低的最大单一原因**，和诊断一致 |
+| B2（完全不加权） | acc 最高 0.876，但 F1 只有 0.622 | 权重是“用 accuracy 换少数类召回”的杠杆：不加权 accuracy 高、Garbage 召回差；`sqrt` 是折中 |
+| B1 → A1（门控 + L2） | acc 0.852 → 0.855，F1 0.714 → 0.701；prior-only 升到 0.895 | **在单种子噪声范围内，没有明确收益**。只能说“约束残差使先验更干净”，不能说“提高了完整模型” |
+| A1 → C1（Residual-SE + 双池化，仍用基础增强） | F1 0.701 → 0.668，约 24 轮早停（最优在第 14 轮） | **单独加主干没有帮助**，甚至略差；更深的主干在弱增强下更早过拟合 |
+| C1 → D1（TrivialAugment + label smoothing） | acc 0.850 → 0.889，F1 0.668 → 0.759，material acc 0.673 → 0.780，Kaggle 0.858 → 0.944 | **本阶梯中收益最大的一步**。注意这一步同时改了两个东西（增强和 label smoothing），无法分开归因；也没有“基础主干 + 强增强”这一格，所以“Residual-SE 在强增强下是否有用”本次没有被单独验证 |
+| D1 vs D2（同 v2 配方，有无规则头） | acc 0.889 vs 0.850，F1 0.759 vs 0.715，TACO 0.613 vs 0.435；material acc 两者都是 0.780 | **规则头在改进后的配方下仍然有用**。两者材质能力一样，差距来自 bin 决策，这正是“把领域规则写进结构”的作用 |
+
+**几个需要如实写明的细节：**
+
+1. **残差并不总是帮忙。** 在所有配置里，prior-only（关掉残差）的 accuracy 都不低于完整模型（D1：0.912 vs 0.889），但完整模型的宏 F1 更高（0.759 vs 0.736）。也就是说残差用一点 accuracy 换回了少数类（Garbage）的召回。是否值得，取决于你更看重哪个指标；报告里应同时给出两者。
+2. **Garbage 仍是短板。** D1 混淆矩阵（行真实、列预测，顺序 Blue / Green / Garbage）为 `[[412,12,27],[10,155,0],[16,8,20]]`：Garbage 召回只有 20/44 = 45%，Blue→Garbage 误判 27/451 = 6%（第一次 Final 为 102/451 = 23%，SVM 为 12/451 = 3%）。Garbage 精确率 20/(27+0+20) = 0.43，和 SVM 的 0.44 持平。
+3. **TACO 仍低于 ResNet-18**：0.613 对 0.718，高于 SVM 的 0.556。TrashNet 与 SVM 持平（0.957），Kaggle 0.944 接近 ResNet-18（0.957）。
+4. **与 SVM 的对比口径依旧不对等**：SVM 用 train+val 重训，CNN 只用 train。这对 CNN 不利，所以 0.889 vs 0.859 的比较偏保守。
+5. 所有数字都在这 660 张内部测试集上。**真正检验泛化的是手机 held-out 集**，目前还没拍，这是 Final 里还缺的 10 分证据。
+
+**建议作为 Final 主模型的配置：D1 `hier_v2`**（验证集 acc 0.903 / F1 0.779 都是所有配置中最高，测试表现也最好；选择依据是验证集，不是测试集）。
 
 ---
 
@@ -228,6 +264,6 @@ python scripts/train_final.py --model hierarchical --tag D1_hier_v2 --out-dir re
 
 ## 7. 下一步
 
-1. 等 `results/ablation/` 里的实验跑完，运行 `python scripts/run_ablation.py --summarize-only` 刷新表格和图；
-2. 选验证集 F1 / accuracy 最好的配置作为最终主模型，在 **手机 held-out 集**上评估一次（`scripts/eval_phone_heldout.py`），拍摄计划见 `data/phone_heldout/README.md`；
+1. ~~跑完消融~~（已完成，6 组全部在 `results/ablation/`）；
+2. 用 D1 `hier_v2` 的 checkpoint（`results/ablation/D1_hier_v2_best.pt`）在 **手机 held-out 集**上评估一次（`scripts/eval_phone_heldout.py`），拍摄计划见 `data/phone_heldout/README.md`；
 3. 把表格与上面的分析写进 `03_final_report/final.tex` 的 Quantitative / Discussion 部分（正文 ≤ 4 页，重点放结论，细节留在仓库里）。

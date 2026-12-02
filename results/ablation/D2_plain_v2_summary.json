@@ -1,0 +1,58 @@
+{
+  "tag": "D2_plain_v2",
+  "model": "plain",
+  "device": "cuda",
+  "params": 1244970,
+  "best_epoch": 24,
+  "epochs_ran": 34,
+  "config": {
+    "model": "plain",
+    "tag": "D2_plain_v2",
+    "epochs": 40,
+    "batch_size": 64,
+    "lam": 0.75,
+    "lr": 0.001,
+    "warmup_material": 5,
+    "patience": 10,
+    "weights": "sqrt",
+    "label_smoothing": 0.05,
+    "aug": "trivial",
+    "res": true,
+    "se": true,
+    "pool": "avgmax",
+    "gate": false,
+    "corr_l2": 0.0,
+    "amp": true
+  },
+  "val_bin_acc": 0.8746223564954683,
+  "val_bin_macro_f1": 0.7699529415258687,
+  "val_mat_acc": 0.7719033247034355,
+  "test_bin_acc": 0.8500000007224805,
+  "test_bin_macro_f1": 0.7154128086875605,
+  "test_mat_acc": 0.7803030310255108,
+  "test_prior_only_bin_acc": null,
+  "test_prior_only_bin_macro_f1": null,
+  "test_per_source_bin_acc": {
+    "kaggle": 0.9197530864197531,
+    "taco": 0.43548387096774194,
+    "trashnet": 0.9572192513368984
+  },
+  "test_prior_only_per_source_bin_acc": {},
+  "test_confusion_matrix_rows_true_cols_pred": [
+    [
+      390,
+      13,
+      48
+    ],
+    [
+      12,
+      151,
+      2
+    ],
+    [
+      17,
+      7,
+      20
+    ]
+  ]
+}
