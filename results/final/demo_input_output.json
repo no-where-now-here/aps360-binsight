@@ -1,0 +1,11 @@
+{
+  "image": "data\\processed\\images\\kaggle_train_O_12234.jpg",
+  "pred_bin": "green",
+  "pred_material": "organic",
+  "bin_confidence": 0.882790207862854,
+  "material_confidence": 0.490715354681015,
+  "true_bin": "green",
+  "true_material": "organic",
+  "source": "kaggle",
+  "ckpt": "results\\final\\hierarchical_best.pt"
+}

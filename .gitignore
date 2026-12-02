@@ -22,10 +22,9 @@ venv/
 *.blg
 *.out
 *.synctex.gz
-proposal/pages.txt
-progress/_check.txt
-progress/pages_preview.txt
-progress/pages.txt
+**/pages.txt
+**/pages_preview.txt
+**/_check.txt
 
 # local logs
 results_*_log.txt

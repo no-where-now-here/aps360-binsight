@@ -1,0 +1,23 @@
+{
+  "model": "hierarchical",
+  "device": "cuda",
+  "amp": true,
+  "params": 1208319,
+  "best_epoch": 34,
+  "epochs_ran": 40,
+  "warmup_material": 5,
+  "lam": 0.75,
+  "lr": 0.001,
+  "batch_size": 64,
+  "val_bin_acc": 0.7734138981813391,
+  "val_bin_macro_f1": 0.6886840004314636,
+  "val_mat_acc": 0.6661631423541066,
+  "test_bin_acc": 0.7696969707806905,
+  "test_bin_macro_f1": 0.6723376362811043,
+  "test_mat_acc": 0.6833333344170541,
+  "test_per_source_bin_acc": {
+    "kaggle": 0.8765432098765432,
+    "taco": 0.33064516129032256,
+    "trashnet": 0.8689839572192514
+  }
+}

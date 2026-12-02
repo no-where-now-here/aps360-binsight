@@ -34,8 +34,8 @@ def main():
     if not ckpt_path.exists():
         ckpt_path = ROOT / args.fallback_ckpt
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = build_model("hierarchical").to(device)
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
+    model = build_model(ckpt.get("name", "hierarchical"), **ckpt.get("config", {})).to(device)
     model.load_state_dict(ckpt["model"])
     model.eval()
 

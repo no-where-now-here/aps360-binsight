@@ -1,0 +1,90 @@
+\documentclass[10pt]{article}
+\usepackage{aps360}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{amsmath}
+
+\title{BinSight: Hierarchical Material-to-Bin Classification for Toronto Household Waste}
+\author{APS360 Project Group}
+\date{}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+We present BinSight, a hierarchical CNN that predicts a Toronto waste bin after estimating material, then applying a fixed material-to-bin rule matrix with a learned residual correction. On a merged multi-source dataset, the hierarchical model is compared against a same-backbone plain CNN (ablation), a classical SVM, and a fine-tuned ResNet-18. Training uses a local NVIDIA GeForce RTX 5050 Laptop GPU. Final evaluation includes a locked-aside phone-photo held-out set that never entered training or tuning.
+\end{abstract}
+
+\section{Introduction}
+Sorting household waste into Toronto's blue, green, and garbage streams is error-prone for residents, especially when material cues conflict with city rules (e.g., tissues go to green/organics despite being paper-like). BinSight aims for a practical image classifier that (i) recognizes material and (ii) maps material to the correct bin with an explicit, inspectable prior. Relative to a flat CNN, the hierarchy makes rule exceptions easier to analyze and ablate.
+
+\section{Illustration / Demo}
+% TODO: replace with results/final/demo_input_output.png after training
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\linewidth]{../results/final/demo_input_output.png}
+\caption{Real test image and BinSight prediction (bin + material).}
+\label{fig:demo}
+\end{figure}
+
+\section{Background and Related Work}
+Waste-image classification is commonly framed as flat multi-class recognition with CNNs or transfer learning (e.g., TrashNet-style datasets and ResNet baselines). Classical pipelines with handcrafted descriptors plus SVM remain strong when data are limited or class-imbalanced. Hierarchical or multi-task formulations that predict attributes before a decision have been explored in fine-grained recognition; we adopt a lightweight version tailored to municipal bin rules: a material head, a fixed rule matrix, and a residual correction head. Our contribution is not a new backbone, but an explicit rule path that can be turned off for a controlled ablation.
+
+\section{Data Processing}
+We merge publicly available waste-image sources into seven materials (cardboard, paper, plastic, metal, glass, organic, other) and three bins (blue, green, garbage), with a stratified train/val/test split at the image level after cleaning and deduplication. Class imbalance (especially blue) is handled with inverse-frequency cross-entropy weights and light augmentation (flip, color jitter, mild affine).
+
+\paragraph{Phone held-out set.}
+Separately, we collect $N$ smartphone photos under household lighting (target $\ge 30$ per material, $\ge 210$ total). This set is locked in \texttt{data/phone\_heldout/} and is \textbf{never} used for training or hyperparameter selection; it is evaluated once with the final checkpoint (Section~\ref{sec:newdata}).
+
+\section{Architecture}
+\paragraph{Hierarchical BinSight.}
+A shared ConvBackbone extracts features $f$. A material head predicts $p_m\in\mathbb{R}^{7}$. A fixed rule matrix $R\in\mathbb{R}^{3\times 7}$ encodes Toronto-style material$\rightarrow$bin priors; the rule prior is $Rp_m$. A correction head predicts a residual $c\in\mathbb{R}^{3}$; the final bin logits are $Rp_m + c$. Training minimizes
+\[
+\mathcal{L} = \mathrm{CE}_{\text{bin}} + \lambda\,\mathrm{CE}_{\text{material}},
+\]
+with material warmup (larger $\lambda$ for the first few epochs).
+
+\paragraph{Plain ablation.}
+PlainBinCNN uses the \emph{same} backbone and material head, but replaces the rule+correction path with a direct linear bin head. All other training choices are identical, isolating the effect of the rule matrix.
+
+\section{Baseline Model}
+\textbf{SVM:} HOG + HSV color histograms, PCA, RBF-kernel SVM (strong classical baseline from Progress).
+\textbf{ResNet-18:} ImageNet-pretrained backbone fine-tuned on our split (strong deep baseline).
+Hyperparameters for deep models match the Final training budget (40 epochs, AdamW, early stopping).
+
+\section{Quantitative Results}
+\begin{table}[h]
+\centering
+\begin{tabular}{lcccc}
+\toprule
+Model & Params & Test bin acc & Macro-F1 & Mat. acc \\
+\midrule
+SVM (HOG+HSV+PCA) & -- & 0.859 & 0.687 & -- \\
+ResNet-18 (pretrained) & 11.3M & 0.905 & 0.811 & 0.835 \\
+Plain CNN (ablation) & TBD & TBD & TBD & TBD \\
+Hierarchical (ours) & TBD & TBD & TBD & TBD \\
+\bottomrule
+\end{tabular}
+\caption{Test-set comparison. SVM/ResNet from Progress-era checkpoints; Plain vs Hierarchical from Final matched GPU training (fill TBD after \texttt{train\_final.py} finishes).}
+\end{table}
+
+\section{Qualitative Results}
+We inspect correct and incorrect cases, focusing on rule exceptions (tissues, soiled paper) where material cues alone are insufficient. Confusion is expected between visually similar packaging materials under cluttered backgrounds.
+
+\section{Evaluate on New Data}
+\label{sec:newdata}
+On the phone held-out set ($N$ images), the final hierarchical model achieves bin accuracy TBD and macro-F1 TBD (Table TBD). We contrast this with merged-test performance to discuss domain shift (phone cameras, home backgrounds, lighting).
+
+\section{Discussion and Learnings}
+Training on an RTX 5050 Laptop GPU enabled a full 40-epoch budget with early stopping, addressing the under-training visible in Progress (CPU, 5 epochs). Material accuracy rose with warmup and a higher $\lambda$. The ablation answers whether the rule matrix helps under matched capacity. Remaining risks: source confound in the merged set, and phone-domain shift; we report both honestly.
+
+\section{Ethical Considerations}
+Images may include personal mail or identifiable home interiors; we avoid address-bearing documents, strip EXIF when possible, and do not release raw phone photos publicly without consent. Model errors could encourage incorrect disposal; outputs should be treated as assistive, not authoritative municipal guidance.
+
+\section{Difficulty / Creativity}
+Self-designed hierarchy (material $\rightarrow$ rule prior $\rightarrow$ residual), matched-backbone ablation, multi-source cleaning, and a locked phone held-out evaluation constitute the main technical effort beyond off-the-shelf fine-tuning.
+
+\bibliography{references}
+\end{document}

@@ -1,6 +1,6 @@
 # Progress Report 讲解：BinSight
 
-> 对应文件：`progress/progress.tex` → 提交 `progress/progress.pdf`  
+> 对应文件：`02_progress/progress.tex` → 提交 `02_progress/progress.pdf`  
 > 评分：20 分；正文 ≤ 3 页；必须有数据、基线、主模型，且各至少一组定量 + 定性结果。
 
 ---
@@ -147,7 +147,7 @@ p_{\text{prior}} = p_{\text{mat}} R,\quad
 1. [ ] 等 ResNet 训练结束，把 `progress.tex` 里 `\texttt{RESNET_*}` 占位符换成真实数字，并跑 `scripts/make_progress_figures.py`
 2. [ ] 用 Tectonic / Overleaf 编译，确认**正文 ≤ 3 页**
 3. [ ] 作者栏换成**真实 GitHub 或 Colab 链接**（否则会再丢链接分）
-4. [ ] 提交 **`progress/progress.pdf`** 到 Quercus（不是 `.tex`，不是讲解 `.md`）
+4. [ ] 提交 `02_progress/progress.pdf` 到 Quercus（不是 `.tex`，不是讲解 `.md`）
 5. [ ] 开始拍自拍测试集，按材质分文件夹，**先锁住、最终评估前不用来训练**
 
 ---

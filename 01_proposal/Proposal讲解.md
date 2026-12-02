@@ -1,6 +1,6 @@
 # Proposal 讲解：BinSight —— 用深度学习做多伦多垃圾分类
 
-> 对应文件：`proposal/proposal.tex`（源文件）和 `proposal/proposal.pdf`（编译结果）。
+> 对应文件：`01_proposal/proposal.tex`（源文件）和 `01_proposal/proposal.pdf`（编译结果）。
 > 本文分三部分：**① 项目一句话概括与选题理由**；**② 逐段解释 proposal 写了什么、对应哪条评分标准**；**③ 用到的专业基础知识**（中英双语）。
 
 ---

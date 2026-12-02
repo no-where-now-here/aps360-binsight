@@ -114,7 +114,7 @@ def main():
 
     ckpt = torch.load(args.ckpt, map_location=DEVICE, weights_only=True)
     name = ckpt.get("name", "hierarchical")
-    model = build_model(name).to(DEVICE)
+    model = build_model(name, **ckpt.get("config", {})).to(DEVICE)
     model.load_state_dict(ckpt["model"])
     model.eval()
 
