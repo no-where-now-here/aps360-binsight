@@ -1,0 +1,16 @@
+\begin{tabular}{lrcccc}
+\toprule
+Model & Params & Bin acc. & Macro-F1 & Garbage recall & Mat.\ acc. \\
+\midrule
+HOG+HSV+SVM (baseline) & -- & 0.859 & 0.687 & 0.250 & -- \\
+ResNet-18, ImageNet-pretrained & 11.3M & 0.905 & 0.811 & 0.705 & 0.835 \\
+\midrule
+Hierarchical CNN, first run (inverse-freq.\ weights) & 1.21M & 0.770 & 0.672 & 0.636 & 0.683 \\
+\quad + $\sqrt{\text{inverse-freq.}}$ weights & 1.21M & 0.852 & 0.714 & 0.455 & 0.715 \\
+\quad + gated, L2-regularised residual & 1.21M & 0.855 & 0.701 & 0.364 & 0.709 \\
+\quad + Residual-SE blocks, avg+max pool & 1.38M & 0.850 & 0.668 & 0.227 & 0.673 \\
+\quad + TrivialAugment, label smoothing \textbf{(final, 3 seeds)} & 1.38M & \textbf{0.871$\pm$0.017} & \textbf{0.737$\pm$0.026} & 0.447$\pm$0.080 & 0.766$\pm$0.025 \\
+Plain CNN, same recipe, no rule path (3 seeds) & 1.24M & 0.866$\pm$0.016 & 0.741$\pm$0.023 & 0.508$\pm$0.057 & 0.782$\pm$0.008 \\
+Final model, prior-only (residual off; post hoc, 3 seeds) & 1.38M & 0.898$\pm$0.012 & 0.716$\pm$0.027 & 0.220$\pm$0.057 & same \\
+\bottomrule
+\end{tabular}

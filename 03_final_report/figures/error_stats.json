@@ -1,0 +1,17 @@
+{
+  "n_errors": 73,
+  "blue_to_garbage": 27,
+  "garbage_to_blue": 16,
+  "garbage_recall": 0.45454545454545453,
+  "garbage_by_material_recall": {
+    "other": 0.6956521739130435,
+    "plastic": 0.25,
+    "glass": 0.0
+  },
+  "garbage_by_material_n": {
+    "other": 23,
+    "plastic": 16,
+    "glass": 5
+  },
+  "green_tissue_like_paper_green": 2
+}

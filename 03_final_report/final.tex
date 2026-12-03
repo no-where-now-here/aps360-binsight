@@ -1,90 +1,112 @@
-\documentclass[10pt]{article}
-\usepackage{aps360}
-\usepackage{booktabs}
-\usepackage{graphicx}
-\usepackage{subcaption}
-\usepackage{multirow}
-\usepackage{url}
-\usepackage{amsmath}
+﻿\documentclass[final]{article}
 
-\title{BinSight: Hierarchical Material-to-Bin Classification for Toronto Household Waste}
-\author{APS360 Project Group}
-\date{}
+\usepackage{aps360}
+\makeatletter\providecommand{\@trackname}{}\makeatother
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\setlength{\textfloatsep}{5pt plus 1pt minus 2pt}
+\setlength{\floatsep}{5pt plus 1pt minus 2pt}
+\setlength{\intextsep}{5pt plus 1pt minus 2pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{1pt}
+\setlength{\parskip}{0pt}
+
+\title{BinSight Final Report: A Hierarchical Material-to-Bin CNN for Toronto Household Waste}
+
+\author{%
+  Haoyue Feng \\
+  1013983076, haoyue.feng@mail.utoronto.ca\\
+  GitHub: \url{https://github.com/no-where-now-here/aps360-binsight}\\
+}
 
 \begin{document}
 \maketitle
-\begin{abstract}
-We present BinSight, a hierarchical CNN that predicts a Toronto waste bin after estimating material, then applying a fixed material-to-bin rule matrix with a learned residual correction. On a merged multi-source dataset, the hierarchical model is compared against a same-backbone plain CNN (ablation), a classical SVM, and a fine-tuned ResNet-18. Training uses a local NVIDIA GeForce RTX 5050 Laptop GPU. Final evaluation includes a locked-aside phone-photo held-out set that never entered training or tuning.
-\end{abstract}
+\vspace{-0.3in}
 
 \section{Introduction}
-Sorting household waste into Toronto's blue, green, and garbage streams is error-prone for residents, especially when material cues conflict with city rules (e.g., tissues go to green/organics despite being paper-like). BinSight aims for a practical image classifier that (i) recognizes material and (ii) maps material to the correct bin with an explicit, inspectable prior. Relative to a flat CNN, the hierarchy makes rule exceptions easier to analyze and ablate.
+Residents of Toronto must sort household waste into the Blue Bin (recycling), Green Bin (organics) or Garbage, and mistakes are common: city staff report that about 30\% of Blue Bin material by weight is contamination~\cite{toronto2023}. The city's Waste Wizard~\cite{wastewizard} only helps if the user already knows the item's name. \textbf{BinSight} instead takes one photo of a single item and predicts (i) the Toronto bin and (ii) its material (7 classes). Machine learning is a reasonable tool because items vary hugely in appearance (crushed, dirty, shiny, cluttered backgrounds), which hand-crafted features handle poorly~\cite{thung2016}, whereas a CNN can learn texture and shape from pixels. The task is also \emph{not} a plain material lookup: bin rules have exceptions (a used tissue is paper but goes in the Green Bin; a food-soiled paper container is not recyclable). My main model therefore \textbf{predicts the material first, maps it through a learnable rule matrix initialised from Toronto's rules, and adds a small gated correction for exceptions}. It is a compact CNN designed and trained from scratch; ResNet-18 and an HOG+SVM pipeline are baselines only.
 
-\section{Illustration / Demo}
-% TODO: replace with results/final/demo_input_output.png after training
+\section{Illustration}
 \begin{figure}[h]
 \centering
-\includegraphics[width=0.95\linewidth]{../results/final/demo_input_output.png}
-\caption{Real test image and BinSight prediction (bin + material).}
-\label{fig:demo}
+\includegraphics[width=\linewidth]{figures/fig1_overview.png}
+\caption{Top: BinSight. A shared from-scratch CNN produces features $h$; a material head gives $p_m$, which the learnable rule matrix $R$ converts to a bin prior; a gated correction $g(h)c(h)$ is added in log space. Bottom: three \emph{real test-split photos} (one correct example per bin; picked at random with a fixed seed) with the model's predicted material and bin probabilities.}
+\label{fig:arch}
 \end{figure}
 
 \section{Background and Related Work}
-Waste-image classification is commonly framed as flat multi-class recognition with CNNs or transfer learning (e.g., TrashNet-style datasets and ResNet baselines). Classical pipelines with handcrafted descriptors plus SVM remain strong when data are limited or class-imbalanced. Hierarchical or multi-task formulations that predict attributes before a decision have been explored in fine-grained recognition; we adopt a lightweight version tailored to municipal bin rules: a material head, a fixed rule matrix, and a residual correction head. Our contribution is not a new backbone, but an explicit rule path that can be turned off for a controlled ablation.
+\textbf{TrashNet}~\cite{thung2016} (2{,}527 photos of single items on a white background, 6 materials) introduced the standard task and an SIFT+SVM baseline; CNN/transfer-learning models reach very high accuracy on it, partly because the background is clean. \textbf{TACO}~\cite{proenca2020} provides in-the-wild litter annotated with bounding boxes and is much harder. \textbf{ZeroWaste}~\cite{bashkirova2022} targets deformable waste in cluttered recycling-plant scenes and shows that cluttered data remain difficult. \textbf{WasteNet}~\cite{white2020} deploys a lightweight classifier on edge devices for smart bins, motivating a small, from-scratch network. The Kaggle ``Waste Classification Data''~\cite{sekar2018} (organic vs.\ recyclable) supplies Green-Bin-type items. \textbf{Waste Wizard}~\cite{wastewizard} is Toronto's text lookup tool, which I use as the source of the label rules. These works predict \emph{material} classes; mine predicts the \emph{municipal bin}, which requires rules and exceptions, so I use a multi-task formulation~\cite{caruana1997} with an explicit rule path. For architecture and training I use residual connections~\cite{he2016}, squeeze-and-excitation~\cite{hu2018}, TrivialAugment~\cite{muller2021} and class re-weighting~\cite{cui2019}.
 
 \section{Data Processing}
-We merge publicly available waste-image sources into seven materials (cardboard, paper, plastic, metal, glass, organic, other) and three bins (blue, green, garbage), with a stratified train/val/test split at the image level after cleaning and deduplication. Class imbalance (especially blue) is handled with inverse-frequency cross-entropy weights and light augmentation (flip, color jitter, mild affine).
+\textbf{Sources} (all public). TrashNet~\cite{thung2016}: 2{,}499 images kept; TACO~\cite{proenca2020}: items cropped from bounding boxes with a 10\% margin (only the 440/1500 original images that could be downloaded); Kaggle organic images~\cite{sekar2018}: 1{,}500 candidates filtered with CLIP to keep clear food/organic items. \textbf{Labels.} Every source category is mapped to one of 7 materials and one of 3 bins using Waste Wizard entries (\texttt{data/label\_map.csv}); e.g.\ TrashNet \emph{trash}$\to$other/Garbage and Kaggle organics$\to$organic/Green; TACO categories are mapped one by one. \textbf{Cleaning.} I drop crops with shorter side $<64$\,px and TACO ``Unlabeled litter''; remove near-duplicates by perceptual hash (pHash, Hamming $\le 4$) \emph{before} splitting; split 70/15/15 \emph{stratified by bin, with near-duplicate groups kept in one split}. \textbf{Formatting.} Images are padded to a square (grey), resized to $224\times224$ and ImageNet-normalised. Table~\ref{tab:data} shows the final 4{,}419 images: Garbage is rare (7\%) and Blue dominates (68\% of test), so I report \emph{macro-F1 and Garbage recall} besides accuracy. The data are also source-confounded (Green is almost only Kaggle, Garbage only TrashNet/TACO), so I never rely on one number. Figure~\ref{fig:data} shows one training example per material.
 
-\paragraph{Phone held-out set.}
-Separately, we collect $N$ smartphone photos under household lighting (target $\ge 30$ per material, $\ge 210$ total). This set is locked in \texttt{data/phone\_heldout/} and is \textbf{never} used for training or hyperparameter selection; it is evaluated once with the final checkpoint (Section~\ref{sec:newdata}).
+\begin{table}[h]
+\centering\scriptsize
+\input{tables/tab_data.tex}
+\caption{Number of images per bin, by split and by source.}
+\label{tab:data}
+\end{table}
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_data.png}
+\caption{One random training image per material, with its bin label and source.}
+\label{fig:data}
+\end{figure}
 
 \section{Architecture}
-\paragraph{Hierarchical BinSight.}
-A shared ConvBackbone extracts features $f$. A material head predicts $p_m\in\mathbb{R}^{7}$. A fixed rule matrix $R\in\mathbb{R}^{3\times 7}$ encodes Toronto-style material$\rightarrow$bin priors; the rule prior is $Rp_m$. A correction head predicts a residual $c\in\mathbb{R}^{3}$; the final bin logits are $Rp_m + c$. Training minimizes
+\textbf{Trunk (from scratch, 1.38\,M parameters in total).} Four stages with 32/64/128/256 channels. Each stage: Conv3$\times$3--BN--ReLU, Conv3$\times$3--BN, a squeeze-and-excitation block (reduction 8) on that branch, a 1$\times$1-conv+BN shortcut added, ReLU, and 2$\times$2 max-pooling. Global average and global max pooling are concatenated (512-d feature $h$), followed by dropout 0.3.\\
+\textbf{Heads.} \emph{Material head}: Linear$(512\to7)$, softmax $p_m$. \emph{Rule matrix}: $R=\mathrm{softmax}_{\text{rows}}(W)\in\mathbb{R}^{7\times 3}$ with learnable $W$, initialised from a hand-written soft Toronto prior (e.g.\ paper $\to$ mostly Blue). \emph{Correction}: $c(h)=\mathrm{MLP}(512\to256\to3)$ and a scalar gate $g(h)=\sigma(w^\top h+b)$ with $b=-2$ and a zero-initialised last layer, so training starts at the pure rule prior. The bin logits are
 \[
-\mathcal{L} = \mathrm{CE}_{\text{bin}} + \lambda\,\mathrm{CE}_{\text{material}},
+z_{\text{bin}}=\log(p_mR)+g(h)\,c(h).
 \]
-with material warmup (larger $\lambda$ for the first few epochs).
+\textbf{Loss.} $\mathcal{L}=\mathrm{CE}_{\text{bin}}+\lambda\,\mathrm{CE}_{\text{mat}}+0.05\,\overline{(g\,c)^2}$ with label smoothing 0.05 and $\sqrt{\text{inverse-frequency}}$ class weights on both heads; $\lambda=1.5$ for 5 epochs then 0.75. \textbf{Training.} AdamW (lr $10^{-3}$, wd $10^{-4}$, cosine), batch 64, up to 40 epochs, early stopping on validation macro-F1 (patience 10), gradient clipping 5, mixed precision, augmentation: TrivialAugmentWide, RandomResizedCrop (scale 0.5--1), flip, RandomErasing (0.25). Training ran on one RTX 5050 Laptop GPU. \textbf{Plain ablation:} identical trunk, recipe and material head, but a direct linear bin head instead of $R$ and the correction path.
 
-\paragraph{Plain ablation.}
-PlainBinCNN uses the \emph{same} backbone and material head, but replaces the rule+correction path with a direct linear bin head. All other training choices are identical, isolating the effect of the rule matrix.
-
-\section{Baseline Model}
-\textbf{SVM:} HOG + HSV color histograms, PCA, RBF-kernel SVM (strong classical baseline from Progress).
-\textbf{ResNet-18:} ImageNet-pretrained backbone fine-tuned on our split (strong deep baseline).
-Hyperparameters for deep models match the Final training budget (40 epochs, AdamW, early stopping).
+\section{Baseline Models}
+\textbf{HOG+HSV+SVM (classical, no deep learning).} Resize to $128\times128$; HOG (9 orientations, $16\times16$ cells, $2\times2$ blocks; 1764-d) concatenated with an $8^3$-bin HSV histogram (512-d); standardise; PCA to 256-d; class-balanced RBF-SVM. $C{=}1,\ \gamma{=}10^{-3}$ were chosen on the validation set, then refit on train+val. It is easy to reproduce with scikit-learn and mirrors TrashNet's baseline~\cite{thung2016}. \textbf{ResNet-18} (ImageNet-pretrained~\cite{he2016}, fine-tuned with the same two heads, data and 40-epoch budget) is a \emph{strong transfer} reference rather than a simple baseline.
 
 \section{Quantitative Results}
+I report bin accuracy, macro-F1, Garbage recall (the costly, rare class) and material accuracy on the held-out test split (660 images; 44 Garbage). Table~\ref{tab:res} lists the ablation \emph{ladder} next to both baselines; the last rows are means$\pm$sd over three seeds.
+
 \begin{table}[h]
-\centering
-\begin{tabular}{lcccc}
-\toprule
-Model & Params & Test bin acc & Macro-F1 & Mat. acc \\
-\midrule
-SVM (HOG+HSV+PCA) & -- & 0.859 & 0.687 & -- \\
-ResNet-18 (pretrained) & 11.3M & 0.905 & 0.811 & 0.835 \\
-Plain CNN (ablation) & TBD & TBD & TBD & TBD \\
-Hierarchical (ours) & TBD & TBD & TBD & TBD \\
-\bottomrule
-\end{tabular}
-\caption{Test-set comparison. SVM/ResNet from Progress-era checkpoints; Plain vs Hierarchical from Final matched GPU training (fill TBD after \texttt{train\_final.py} finishes).}
+\centering\scriptsize
+\resizebox{\linewidth}{!}{\input{tables/tab_results.tex}}
+\caption{Test results. The first run used full inverse-frequency weights (too aggressive: many Blue items sent to Garbage). ``Prior-only'' removes the correction head at test time (diagnostic).}
+\label{tab:res}
 \end{table}
 
+\textbf{Findings.} (1) The final from-scratch model matches the SVM on accuracy (0.871 vs.\ 0.859; per seed $+3.0$, $+0.8$, $-0.3$ points, so not a reliable win) and has higher macro-F1 (0.737 vs.\ 0.687) and much higher Garbage recall (0.45 vs.\ 0.25), but with 3 seeds and 44 Garbage images only one seed's paired-bootstrap interval excludes zero. (2) Pretrained ResNet-18 is clearly best (0.905 / 0.811 / 0.705), so my model does \emph{not} match transfer learning. (3) The rule head is \textbf{not} shown to help: with the same recipe the plain network is statistically indistinguishable (0.866, F1 0.741). (4) Gains from the individual training tricks are within seed noise (sd 1.6--1.7 points); the largest single effect is fixing the class weights (0.770 to 0.852). (5) Material accuracy rose from 0.462 (Progress report) to 0.77.
+
 \section{Qualitative Results}
-We inspect correct and incorrect cases, focusing on rule exceptions (tissues, soiled paper) where material cues alone are insufficient. Confusion is expected between visually similar packaging materials under cluttered backgrounds.
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_qualitative.png}
+\caption{Random test images (seed 0; \emph{not} cherry-picked) from the best-validation final model. Top: 6 random correct predictions. Bottom: 6 random errors. T = true bin, P = predicted bin (probability), ``mat'' = predicted (true) material.}
+\label{fig:qual}
+\end{figure}
+Figure~\ref{fig:qual} shows that correct cases are mostly clear single items (bottles, cans, food). The errors are informative: of 73 test errors, 27 are Blue$\to$Garbage and 16 Garbage$\to$Blue, i.e.\ the confusion is mainly between recyclable and non-recyclable \emph{plastic/other} items, not Green vs.\ the rest (Green is easy). Many errors are low-resolution TACO crops (blurry, cluttered, partly visible), where even a human cannot tell the material, e.g.\ a red drink in a plastic cup predicted as organic, or a dark blurry crop; others are ambiguous or out-of-distribution (a decorated egg labelled organic, predicted Blue). Garbage recall by true material is 0.70 for ``other'' (23 items) but only 0.25 for plastic (16) and 0 for glass (5): the model learns \emph{looks like trash} but not rule exceptions inside a material class. Only two Green items were paper-like, so the tissue-style exception, the original motivation for the rule path, is barely testable in this data.
 
-\section{Evaluate on New Data}
-\label{sec:newdata}
-On the phone held-out set ($N$ images), the final hierarchical model achieves bin accuracy TBD and macro-F1 TBD (Table TBD). We contrast this with merged-test performance to discuss domain shift (phone cameras, home backgrounds, lighting).
+\section{Evaluation on New Data}
+I have \textbf{no self-collected photos}; all evaluation uses the public test split, so this section is deliberately modest. \emph{What is protected:} the test split was never used for gradient updates, checkpoint selection or early stopping (validation macro-F1 only), near-duplicates were removed before splitting, and the SVM hyper-parameters came from validation. \emph{What is not:} I compared design variants on the same test split (and chose later variants after seeing earlier ones fail), so test numbers are slightly optimistic; seed variation (sd 1.7 points) is as large as most differences I report. \emph{Distribution shift proxy:} the TACO subset (124 test crops, in-the-wild, 24 Garbage) is the closest thing to unseen conditions. Accuracy there is only $0.58\pm0.03$ (seeds: 0.613/0.565/0.556) vs.\ 0.56 (SVM) and 0.72 (ResNet-18), against 0.93--0.96 on clean TrashNet; predicting ``always Blue'' already gives 0.78 on TACO, so these accuracies are weak. Hence I \textbf{do not claim} robustness to real household photos; a phone-photo test set would be the first thing to add.
 
-\section{Discussion and Learnings}
-Training on an RTX 5050 Laptop GPU enabled a full 40-epoch budget with early stopping, addressing the under-training visible in Progress (CPU, 5 epochs). Material accuracy rose with warmup and a higher $\lambda$. The ablation answers whether the rule matrix helps under matched capacity. Remaining risks: source confound in the merged set, and phone-domain shift; we report both honestly.
+\section{Discussion}
+\textbf{Is it good?} Only partly. It is a working, compact (1.4\,M-parameter) model whose accuracy is on par with a tuned SVM and whose macro-F1/Garbage recall are higher, but it is below a fine-tuned ResNet-18, and it is poor on in-the-wild crops. \textbf{Surprises.} (i) The first, ``obviously better'' hierarchical model lost to the SVM largely because of over-aggressive class weights, which pushed 102 Blue items to Garbage; $\sqrt{}$-weights halved that. (ii) A decisive experiment was running the model \emph{prior-only}: ignoring the correction head gave \emph{higher} accuracy (0.898 vs.\ 0.871; above the SVM's 0.859 in all three seeds, significantly in two) but Garbage recall of only 0.22, so the correction head mostly trades accuracy for Garbage recall; accuracy alone would have hidden this. (iii) Per-source accuracy is misleading: ``always Blue'' gets 0.95 on TrashNet. \textbf{Bottleneck.} If material were recognised perfectly, the hard rules alone would give accuracy 0.965 / macro-F1 0.885; our material accuracy is only 0.77 (``other'' F1 0.44, metal 0.66). So the rule structure is not the limit, \emph{material recognition from few, small, noisy crops is}; this is where pretrained features help ResNet-18. \textbf{Limits and next steps.} Only 44 Garbage test images make Garbage metrics noisy; the rule matrix is learned and may drift from Toronto's rules; and larger, more diverse in-the-wild data (and a real phone test set) are needed before claiming that the hierarchy helps.
 
 \section{Ethical Considerations}
-Images may include personal mail or identifiable home interiors; we avoid address-bearing documents, strip EXIF when possible, and do not release raw phone photos publicly without consent. Model errors could encourage incorrect disposal; outputs should be treated as assistive, not authoritative municipal guidance.
+A wrong answer can cause real harm: contaminated recycling, or hazardous or non-recyclable items put in the wrong stream; the model is \emph{assistive}, should show its confidence, and should defer to the city's guidance when unsure. The data are biased: Green items come from one dataset and Garbage from two, labels reflect Toronto rules only (not other cities or changing rules), and TACO/Kaggle images were scraped, possibly containing people, locations or text; I use public datasets under their licences and do not publish raw crops beyond small examples. A deployed system would need a privacy-preserving photo pipeline (no storing of home images) and evaluation across lighting, cameras and neighbourhoods; Garbage recall of $\sim$0.45 means that more than half of Garbage items would be misrouted (about a third to Blue).
 
-\section{Difficulty / Creativity}
-Self-designed hierarchy (material $\rightarrow$ rule prior $\rightarrow$ residual), matched-backbone ablation, multi-source cleaning, and a locked phone held-out evaluation constitute the main technical effort beyond off-the-shelf fine-tuning.
+\section{Project Difficulty and Quality}
+The problem is hard because the label is a \emph{municipal rule} applied to noisy photos, from four heterogeneous public sources with strong class imbalance. I built the data pipeline (label mapping from Waste Wizard, cropping, deduplication, grouped splits), designed a from-scratch hierarchical network with a learnable rule prior, and ran controlled ablations (3 seeds, paired bootstrap and McNemar tests, prior-only and oracle-material analyses) rather than only fine-tuning a pretrained model. The resulting performance is adequate but not outstanding: it matches the classical baseline in accuracy and trails ResNet-18, and I report these limits instead of over-claiming.
 
+\bibliographystyle{plain}
 \bibliography{references}
 \end{document}
+
+
